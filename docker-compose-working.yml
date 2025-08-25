@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # Banco de Dados PostgreSQL
+  postgres:
+    image: postgres:15
+    container_name: agro_postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: agro_system
+      POSTGRES_USER: agro_user
+      POSTGRES_PASSWORD: agro_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agro_user -d agro_system"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Core-Fiscal (C# .NET)
+  core-fiscal:
+    image: core-fiscal-image
+    container_name: agro_core_fiscal
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:5000
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database=agro_system;Username=agro_user;Password=agro_pass;Port=5432
+    restart: unless-stopped
+
+  # Backend (TypeScript/Node.js)
+  backend:
+    image: backend-image
+    container_name: agro_backend
+    ports:
+      - "3001:3001"
+    depends_on:
+      - postgres
+      - core-fiscal
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - DATABASE_URL=postgresql://agro_user:agro_pass@postgres:5432/agro_system
+      - CORE_FISCAL_URL=http://core-fiscal:5000
+      - JWT_SECRET=agro_jwt_secret_key_2024
+    restart: unless-stopped
+
+  # Frontend (Vue.js)
+  frontend:
+    image: frontend-image
+    container_name: agro_frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    environment:
+      - NODE_ENV=development
+      - VITE_API_URL=http://localhost:3001
+      - VITE_APP_TITLE=agro System
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  default:
+    name: agro_network
+
